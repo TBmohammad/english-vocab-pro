@@ -1,4 +1,4 @@
-# Local private books (never publish copyrighted books)
+# Local private books
 local_books/
 
 # Runtime SQLite databases and logs

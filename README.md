@@ -2,7 +2,7 @@
 
 A lightweight, self-hosted spaced repetition (SRS) vocabulary trainer built with **PHP**, **SQLite / MySQL**, and **Vanilla JavaScript**.
 
-No copyrighted book content is bundled in this repository. Each user can import their own private vocabulary books (`.json` or `.csv`) directly from the web interface—imported books, units, words, and study tips are **private to the account that uploaded them**.
+Each user can import their own private vocabulary books (`.json` or `.csv`) directly from the web interface—imported books, units, words, and study tips are **private to the account that uploaded them**.
 
 ## Features
 
@@ -29,7 +29,7 @@ Open `http://localhost:8000` in your browser, create an account (or click **Inst
 
 Upload the project folder to a PHP 8+ web host with `pdo_sqlite` (or `pdo_mysql` if you switch `DB_DRIVER` to `'mysql'` in `config.php`). Make sure the `data/` directory is writable by PHP.
 
-`data/.htaccess` and `local_books/.htaccess` block direct browser access to database files and local private books on Apache.
+`data/.htaccess` blocks direct browser access to database files on Apache.
 
 ## Importing Vocabulary Books
 
@@ -64,12 +64,6 @@ Template files are included in [`examples/`](examples/):
 ## Configuration
 
 Edit `config.php` to switch between SQLite (default) and MySQL, or change the timezone.
-
-## Copyright & Privacy Notice
-
-- This repository ships **only** the application code and a small original sample template (`examples/`).
-- Do not commit copyrighted vocabulary books or personal SQLite databases. The `.gitignore` already excludes `local_books/`, `data/*.sqlite*`, and `*.zip`.
-- Each user's imported books are isolated via `owner_user_id` and are not shared across accounts.
 
 ## License
 
