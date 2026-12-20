@@ -1,0 +1,84 @@
+{
+  "books": [
+    {
+      "slug": "academic-english-starter",
+      "title": "Academic English Starter",
+      "author": "Original Sample Pack",
+      "level": "Band 6.0 – 7.0",
+      "total_units": 2,
+      "color": "#6366f1",
+      "description": "A small original sample vocabulary pack demonstrating how to structure books, units, words, and exam tips for import."
+    }
+  ],
+  "units": [
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 1,
+      "title": "Research and Evidence",
+      "title_fa": "",
+      "skill": "Reading"
+    },
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 2,
+      "title": "Urban Change",
+      "title_fa": "",
+      "skill": "Writing"
+    }
+  ],
+  "words": [
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 1,
+      "word": "empirical",
+      "part_of_speech": "adjective",
+      "fa_meaning": "تجربی، مبتنی بر مشاهده",
+      "en_definition": "Based on observation, measurement, or experiment rather than pure theory.",
+      "fa_definition": "مبتنی بر داده، مشاهده یا آزمایش واقعی به جای تئوری صرف.",
+      "examples": "The report relies on empirical findings from three universities. | Empirical evidence is essential for strong academic arguments.",
+      "collocations": "empirical evidence | empirical study | empirical data"
+    },
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 1,
+      "word": "corroborate",
+      "part_of_speech": "verb",
+      "fa_meaning": "تایید کردن، پشتیبانی کردن",
+      "en_definition": "To confirm or support a statement, theory, or finding with additional evidence.",
+      "fa_definition": "تایید کردن یک ادعا یا یافته با شواهد و مدارک بیشتر.",
+      "examples": "Independent surveys corroborate the initial trend. | Further lab tests were needed to corroborate her hypothesis.",
+      "collocations": "corroborate a claim | corroborate evidence | corroborate findings"
+    },
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 2,
+      "word": "infrastructure",
+      "part_of_speech": "noun",
+      "fa_meaning": "زیرساخت",
+      "en_definition": "The basic physical systems and facilities needed for a city or society to operate, such as roads, transit, and power.",
+      "fa_definition": "سیستم‌ها و تاسیسات اساسی مورد نیاز برای عملکرد یک شهر یا جامعه مانند راه‌ها و حمل‌ونقل.",
+      "examples": "Rapid population growth places pressure on local infrastructure. | Investment in green infrastructure can reduce urban congestion.",
+      "collocations": "transport infrastructure | public infrastructure | aging infrastructure"
+    },
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 2,
+      "word": "resilient",
+      "part_of_speech": "adjective",
+      "fa_meaning": "تاب‌آور، انعطاف‌پذیر",
+      "en_definition": "Able to recover quickly from difficulties, shocks, or changing conditions.",
+      "fa_definition": "توانمند در بازیابی سریع پس از مشکلات، بحران‌ها یا تغییرات محیطی.",
+      "examples": "Modern cities aim to build resilient transit networks. | Resilient communities adapt more effectively to climate risks.",
+      "collocations": "resilient economy | resilient infrastructure | resilient community"
+    }
+  ],
+  "tips": [
+    {
+      "book_slug": "academic-english-starter",
+      "unit_number": 1,
+      "category": "Exam Tip",
+      "title": "Sample Tip — Learn Words in Phrases",
+      "content": "Record new academic words together with their most common collocations (for example, 'empirical evidence' instead of just 'empirical') to improve fluency and lexical accuracy."
+    }
+  ]
+}

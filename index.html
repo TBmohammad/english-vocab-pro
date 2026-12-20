@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#090d16">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>IELTS Vocab Pro | Smart Spaced Repetition Vocabulary Trainer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="assets/css/style.css?v=3.7">
+</head>
+<body>
+    <!-- Ambient Glowing Orbs -->
+    <div class="ambient-bg">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+        <div class="orb orb-3"></div>
+    </div>
+
+    <!-- Floating Toast Notifications -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Add Custom Word Modal -->
+    <div id="custom-word-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="custom-word-title" onclick="if(event.target===this) App.closeAddWordModal()">
+        <div class="modal-card glass">
+            <div class="modal-header">
+                <div>
+                    <h3 id="custom-word-title">✨ Add Custom Word</h3>
+                    <small>Saved privately to My Custom Vocabulary and included in Daily Review.</small>
+                </div>
+                <button type="button" class="icon-btn" onclick="App.closeAddWordModal()" aria-label="Close">✕</button>
+            </div>
+            <form id="custom-word-form" onsubmit="App.handleAddCustomWord(event)">
+                <div class="modal-grid-2">
+                    <div class="form-group">
+                        <label for="cw-word">English Word / Phrase *</label>
+                        <input type="text" name="word" id="cw-word" placeholder="e.g. ubiquitous" required autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label for="cw-pos">Part of Speech</label>
+                        <select name="part_of_speech" id="cw-pos">
+                            <option value="noun">Noun</option>
+                            <option value="verb">Verb</option>
+                            <option value="adjective" selected>Adjective</option>
+                            <option value="adverb">Adverb</option>
+                            <option value="pronoun">Pronoun</option>
+                            <option value="preposition">Preposition</option>
+                            <option value="conjunction">Conjunction</option>
+                            <option value="phrase">Phrase / Idiom</option>
+                            <option value="compound noun">Compound Noun</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="cw-def">English Definition</label>
+                    <textarea name="en_definition" id="cw-def" rows="2" placeholder="e.g. Seeming to be everywhere or present in all places at the same time."></textarea>
+                </div>
+                <div class="modal-grid-2" lang="fa">
+                    <div class="form-group">
+                        <label for="cw-fa">معنی فارسی</label>
+                        <input type="text" name="fa_meaning" id="cw-fa" dir="auto" placeholder="معنی واژه به فارسی">
+                    </div>
+                    <div class="form-group">
+                        <label for="cw-fa-def">توضیح فارسی</label>
+                        <textarea name="fa_definition" id="cw-fa-def" rows="2" dir="auto" placeholder="توضیح کاربرد یا مفهوم واژه"></textarea>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="cw-examples">Example Sentences (one per line)</label>
+                    <textarea name="examples" id="cw-examples" rows="2" placeholder="e.g. Smartphones have become ubiquitous in modern classrooms."></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="cw-collocs">Collocations (one per line)</label>
+                    <textarea name="collocations" id="cw-collocs" rows="2" placeholder="e.g. become ubiquitous"></textarea>
+                </div>
+                <p id="cw-error" role="alert" style="color:var(--rose)"></p>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-ghost" onclick="App.closeAddWordModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">＋ Save to My Custom Book</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Import Book Modal -->
+    <div id="import-book-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="import-book-title" onclick="if(event.target===this) App.closeImportBookModal()">
+        <div class="modal-card glass">
+            <div class="modal-header">
+                <div>
+                    <h3 id="import-book-title">📥 Import Vocabulary Book</h3>
+                    <small>Upload a <strong>.json</strong> or <strong>.csv</strong> file to add a private vocabulary book to your account.</small>
+                </div>
+                <button type="button" class="icon-btn" onclick="App.closeImportBookModal()" aria-label="Close">✕</button>
+            </div>
+            <form id="import-book-form" onsubmit="App.handleImportBook(event)">
+                <div class="form-group">
+                    <label for="ib-file">Book File (.json or .csv) *</label>
+                    <label id="ib-dropzone" class="upload-dropzone" for="ib-file" ondragover="App.handleBookDragOver(event)" ondragleave="App.handleBookDragLeave(event)" ondrop="App.handleBookDrop(event)">
+                        <span class="uz-icon">📄</span>
+                        <strong id="ib-file-label">Click to choose a file or drag & drop here</strong>
+                        <small id="ib-file-meta">Supports JSON book packs, single-book JSON, word arrays, or CSV (max 10 MB)</small>
+                    </label>
+                    <input type="file" id="ib-file" name="book_file" accept=".json,.csv" class="hidden" onchange="App.handleBookFileChange(event)">
+                </div>
+
+                <div class="upload-samples">
+                    <span>Need a template?</span>
+                    <a href="examples/sample-book.json" download class="btn btn-xs btn-ghost">⬇ Sample JSON</a>
+                    <a href="examples/sample-book.csv" download class="btn btn-xs btn-ghost">⬇ Sample CSV</a>
+                </div>
+
+                <p class="upload-meta-hint">Optional for JSON book packs (read automatically from the file); used as book details for CSV or word-list files.</p>
+
+                <div class="modal-grid-2">
+                    <div class="form-group">
+                        <label for="ib-title">Book Title (optional)</label>
+                        <input type="text" name="title" id="ib-title" placeholder="e.g. Academic English Starter">
+                    </div>
+                    <div class="form-group">
+                        <label for="ib-author">Author (optional)</label>
+                        <input type="text" name="author" id="ib-author" placeholder="e.g. Personal Collection">
+                    </div>
+                </div>
+                <div class="modal-grid-2">
+                    <div class="form-group">
+                        <label for="ib-level">Level / Band (optional)</label>
+                        <input type="text" name="level" id="ib-level" placeholder="e.g. Band 6.0 – 7.5">
+                    </div>
+                    <div class="form-group">
+                        <label for="ib-color">Accent Color</label>
+                        <input type="color" name="color" id="ib-color" value="#3b82f6" style="height:44px; padding:4px; cursor:pointer;">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="ib-desc">Description (optional)</label>
+                    <textarea name="description" id="ib-desc" rows="2" placeholder="Short summary of this vocabulary book..."></textarea>
+                </div>
+
+                <p id="ib-error" role="alert" style="color:var(--rose)"></p>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-ghost" onclick="App.closeImportBookModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">📥 Import Book</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Authentication Screen -->
+    <section id="auth-screen" class="auth-screen">
+        <div class="auth-card glass">
+            <div class="auth-hero">
+                <div class="brand-badge">
+                    <span class="brand-icon">🎓</span>
+                    <span>IELTS VOCAB PRO</span>
+                </div>
+                <h1>Master IELTS Vocabulary Through Pure Immersion</h1>
+                <p>Master academic vocabulary from your own imported IELTS books and personal decks using adaptive Spaced Repetition.</p>
+                
+                <div class="auth-features">
+                    <div class="af-item">
+                        <span class="af-icon">🧠</span>
+                        <div>
+                            <strong>Adaptive Smart Scheduling (SRS)</strong>
+                            <small>Struggling with a word? We ask you again tomorrow. Mastered it? We schedule long-term retention reviews automatically.</small>
+                        </div>
+                    </div>
+                    <div class="af-item">
+                        <span class="af-icon">📚</span>
+                        <div>
+                            <strong>Importable Book Library</strong>
+                            <small>Upload your own JSON or CSV vocabulary books with units, definitions, examples, collocations, and exam tips.</small>
+                        </div>
+                    </div>
+                    <div class="af-item">
+                        <span class="af-icon">📊</span>
+                        <div>
+                            <strong>Complete Study History & Analytics</strong>
+                            <small>Track your 5-Box Leitner pipeline, daily streak, accuracy, spelling recall, and trouble words.</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="auth-form-wrap">
+                <div class="auth-tabs">
+                    <button class="auth-tab active" data-tab="login" onclick="App.switchAuthTab('login')">Sign In</button>
+                    <button class="auth-tab" data-tab="register" onclick="App.switchAuthTab('register')">Create Account</button>
+                </div>
+
+                <!-- Sign In Form -->
+                <form id="login-form" class="auth-form" onsubmit="App.handleLogin(event)">
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" name="username" placeholder="e.g. mohammad" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" name="password" placeholder="••••••••" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Sign In to Workspace</button>
+                </form>
+
+                <!-- Register Form -->
+                <form id="register-form" class="auth-form hidden" onsubmit="App.handleRegister(event)">
+                    <div class="form-group">
+                        <label>Your Name</label>
+                        <input type="text" name="display_name" placeholder="e.g. Mohammad" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" name="username" placeholder="e.g. mohammad_ielts" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" name="password" placeholder="At least 4 characters" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Daily Study Target</label>
+                        <select name="daily_goal">
+                            <option value="10">10 words / day (Casual)</option>
+                            <option value="15" selected>15 words / day (Recommended)</option>
+                            <option value="25">25 words / day (Intensive Band 7+)</option>
+                            <option value="40">40 words / day (Hardcore Band 8+)</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">Create Account & Start</button>
+                </form>
+
+                <div class="auth-divider"><span>OR PREVIEW INSTANTLY</span></div>
+                <button type="button" class="btn btn-glass btn-block" onclick="App.handleDemoLogin()">
+                    ⚡ Instant 1-Click Demo Account
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Main Application Shell -->
+    <div id="app-shell" class="app-shell hidden">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar glass">
+            <div class="sidebar-brand">
+                <div class="logo-circle">🎓</div>
+                <div>
+                    <h2>IELTS Vocab</h2>
+                    <span>Smart SRS Trainer</span>
+                </div>
+            </div>
+
+            <nav class="nav-menu">
+                <button type="button" class="nav-item active" data-view="dashboard" onclick="App.navigate('dashboard')">
+                    <span class="nav-icon">🏠</span>
+                    <span>Home</span>
+                </button>
+                <button type="button" class="nav-item" data-view="study" onclick="App.startDailyReview()">
+                    <span class="nav-icon">🧠</span>
+                    <span>Review</span>
+                    <span id="nav-due-badge" class="nav-badge hidden">0</span>
+                </button>
+                <button type="button" class="nav-item" data-view="books" onclick="App.navigate('books')">
+                    <span class="nav-icon">📚</span>
+                    <span>Books</span>
+                </button>
+                <button type="button" class="nav-item" data-view="dictionary" onclick="App.navigate('dictionary')">
+                    <span class="nav-icon">🔍</span>
+                    <span>Words</span>
+                </button>
+                <button type="button" class="nav-item nav-secondary-item" data-view="settings" onclick="App.navigate('settings')">
+                    <span class="nav-icon">⚙️</span>
+                    <span>Settings</span>
+                </button>
+                <button type="button" class="nav-item nav-secondary-item" data-view="tips" onclick="App.navigate('tips')">
+                    <span class="nav-icon">💡</span>
+                    <span>Tips</span>
+                </button>
+                <button type="button" class="nav-item nav-history-item nav-secondary-item" data-view="history" onclick="App.navigate('history')">
+                    <span class="nav-icon">📜</span>
+                    <span>History</span>
+                </button>
+                <button type="button" class="nav-item nav-add-btn" onclick="App.openAddWordModal()">
+                    <span class="nav-icon">➕</span>
+                    <span>Add</span>
+                </button>
+                <button type="button" id="nav-more-btn" class="nav-item nav-more-btn" onclick="App.toggleMobileMenu(event)" aria-expanded="false" aria-controls="mobile-more-sheet">
+                    <span class="nav-icon">☰</span>
+                    <span>More</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="demo-time-box">
+                    <div class="dtb-head">
+                        <span>📅 Active Date:</span>
+                        <strong id="ui-today-date">----/--/--</strong>
+                    </div>
+                    <p>Simulate moving to tomorrow to test how unlearned vs. learned words appear:</p>
+                    <div class="dtb-actions">
+                        <button class="btn btn-xs btn-accent" onclick="App.timeTravel('next')" title="Advance virtual clock by 1 day">⏩ Simulate +1 Day</button>
+                        <button id="btn-reset-day" class="btn btn-xs btn-ghost hidden" onclick="App.timeTravel('reset')">Reset Clock</button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-area">
+            <!-- Top Header -->
+            <header class="topbar glass">
+                <div class="user-welcome">
+                    <div class="avatar" id="ui-avatar">M</div>
+                    <div>
+                        <h3 id="ui-user-name">Welcome back</h3>
+                        <span id="ui-user-sub">Ready to boost your IELTS Lexical Resource score?</span>
+                    </div>
+                </div>
+
+                <div class="topbar-stats">
+                    <button class="btn btn-sm btn-primary topbar-add-btn" onclick="App.openAddWordModal()" title="Add a Custom Word">＋ Add Word</button>
+                    <div class="pill-stat streak-pill" title="Consecutive study days">
+                        <span>🔥</span>
+                        <strong id="ui-streak">0</strong>
+                        <small>Days</small>
+                    </div>
+                    <div class="pill-stat xp-pill" title="Total Experience Points">
+                        <span>✨</span>
+                        <strong id="ui-xp">0</strong>
+                        <small>XP</small>
+                    </div>
+                    <button class="icon-btn" onclick="App.toggleTheme()" title="Toggle Light / Dark Mode" id="theme-btn">☀️</button>
+                    <button class="icon-btn danger" onclick="App.logout()" title="Sign Out">🚪</button>
+                </div>
+            </header>
+
+            <!-- 1. Dashboard View -->
+            <section id="view-dashboard" class="view-section">
+                <!-- Smart Review Hero Banner -->
+                <div class="hero-banner glass">
+                    <div class="hb-content">
+                        <span class="hb-tag">🎯 ADAPTIVE SPACED REPETITION ENGINE</span>
+                        <h2 id="hb-title">Your Daily IELTS Review Queue is Ready</h2>
+                        <p id="hb-desc">Our algorithm analyzes your recall confidence: words you struggle with return tomorrow, while words you master graduate to 3, 7, 14, and 30-day intervals.</p>
+                        <div class="hb-buttons">
+                            <button class="btn btn-primary btn-lg" onclick="App.startDailyReview('flashcard')">
+                                🚀 Start Daily Review (<span id="hb-due-count">0</span> Due + New)
+                            </button>
+                            <button class="btn btn-glass btn-lg" onclick="App.startDailyReview('quiz')">
+                                📝 Take Definition Quiz
+                            </button>
+                            <button class="btn btn-glass btn-lg" onclick="App.startDailyReview('spelling')">
+                                ⌨️ Spelling Lab
+                            </button>
+                        </div>
+                    </div>
+                    <div class="hb-ring-wrap">
+                        <svg class="progress-ring" width="140" height="140" viewBox="0 0 140 140">
+                            <circle class="ring-bg" cx="70" cy="70" r="58"></circle>
+                            <circle id="goal-ring-circle" class="ring-fill" cx="70" cy="70" r="58" stroke-dasharray="364.4" stroke-dashoffset="364.4"></circle>
+                        </svg>
+                        <div class="ring-label">
+                            <strong id="ui-goal-progress">0/15</strong>
+                            <small>Daily Goal</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4 Key Metric Cards -->
+                <div class="stats-grid">
+                    <div class="stat-card glass">
+                        <div class="sc-icon sc-rose">⏰</div>
+                        <div>
+                            <span class="sc-label">Due Today</span>
+                            <strong id="st-due-today">0</strong>
+                            <small id="st-due-tomorrow">Scheduled tomorrow: 0</small>
+                        </div>
+                    </div>
+                    <div class="stat-card glass">
+                        <div class="sc-icon sc-amber">🌱</div>
+                        <div>
+                            <span class="sc-label">In Progress</span>
+                            <strong id="st-learning">0</strong>
+                            <small>Active in Boxes 1–3</small>
+                        </div>
+                    </div>
+                    <div class="stat-card glass">
+                        <div class="sc-icon sc-emerald">🏆</div>
+                        <div>
+                            <span class="sc-label">Mastered</span>
+                            <strong id="st-mastered">0</strong>
+                            <small id="st-total-words">Out of 0 total words</small>
+                        </div>
+                    </div>
+                    <div class="stat-card glass">
+                        <div class="sc-icon sc-indigo">🎯</div>
+                        <div>
+                            <span class="sc-label">Recall Accuracy</span>
+                            <strong id="st-accuracy">100%</strong>
+                            <small id="st-weak-link" class="clickable-link" onclick="App.startCustomSession('weak')">0 trouble words</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Middle Row: 5-Box Leitner Memory Pipeline + 7-Day Activity -->
+                <div class="mid-grid">
+                    <div class="panel glass">
+                        <div class="panel-head">
+                            <h3>📦 Memory Retention Pipeline (Leitner Boxes)</h3>
+                            <span class="badge-subtle">Auto-Graded</span>
+                        </div>
+                        <div id="leitner-boxes" class="leitner-grid"></div>
+                    </div>
+
+                    <div class="panel glass">
+                        <div class="panel-head">
+                            <h3>📈 Last 7 Days Activity</h3>
+                            <span class="badge-subtle">Reviews Completed</span>
+                        </div>
+                        <div id="weekly-chart" class="bar-chart"></div>
+                    </div>
+                </div>
+
+                <!-- Books Overview -->
+                <div class="panel glass">
+                    <div class="panel-head">
+                        <h3>📚 Your Vocabulary Books</h3>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button class="btn btn-sm btn-glass" onclick="App.openImportBookModal()">📥 Import Book</button>
+                            <button class="btn btn-sm btn-primary" onclick="App.openAddWordModal()">＋ Add Custom Word</button>
+                            <button class="btn btn-sm btn-glass" onclick="App.navigate('books')">All Units →</button>
+                        </div>
+                    </div>
+                    <div id="dashboard-books" class="books-cards-grid"></div>
+                </div>
+            </section>
+
+            <!-- 2. Books & Units View -->
+            <section id="view-books" class="view-section hidden">
+                <div class="section-header">
+                    <div>
+                        <h2>📚 IELTS Books & Units</h2>
+                        <p>Import your own vocabulary books (.json / .csv) or build your Personal Custom Deck, then study every unit with 3D Flashcards, Quizzes, and Spelling Lab.</p>
+                    </div>
+                    <div class="header-actions">
+                        <button class="btn btn-sm btn-glass" onclick="App.openImportBookModal()">📥 Import Book</button>
+                        <button class="btn btn-sm btn-primary" onclick="App.openAddWordModal()">＋ Add Custom Word</button>
+                    </div>
+                </div>
+                <div id="books-container" class="books-detailed-list"></div>
+            </section>
+
+            <!-- 3. Interactive Study Room (Flashcards + Quiz + Spelling) -->
+            <section id="view-study" class="view-section hidden">
+                <div class="study-topbar glass">
+                    <div class="study-info">
+                        <button class="btn btn-sm btn-ghost" onclick="App.navigate('dashboard')">✕ End Session</button>
+                        <h3 id="study-session-title">Daily Smart Review</h3>
+                    </div>
+
+                    <div class="study-mode-switcher">
+                        <button class="mode-btn active" data-mode="flashcard" onclick="App.setStudyMode('flashcard')">🃏 3D Flashcards</button>
+                        <button class="mode-btn" data-mode="quiz" onclick="App.setStudyMode('quiz')">📝 Definition Quiz</button>
+                        <button class="mode-btn" data-mode="spelling" onclick="App.setStudyMode('spelling')">⌨️ Spelling Lab</button>
+                    </div>
+
+                    <div class="study-counter">
+                        <span id="study-progress-text">1 / 10</span>
+                    </div>
+                </div>
+
+                <div class="study-progress-bar">
+                    <div id="study-progress-fill" class="spb-fill" style="width: 0%"></div>
+                </div>
+
+                <!-- Dynamic Study Stage -->
+                <div id="study-stage" class="study-stage"></div>
+            </section>
+
+            <!-- 4. Word Bank / Dictionary Explorer -->
+            <section id="view-dictionary" class="view-section hidden">
+                <div class="section-header">
+                    <div>
+                        <h2>🔍 Complete IELTS Word Bank</h2>
+                        <p id="dict-count-label">Search words, definitions, collocations, and filter by mastery level.</p>
+                    </div>
+                    <div class="header-actions">
+                        <button class="btn btn-sm btn-primary" onclick="App.openAddWordModal()">＋ Add Custom Word</button>
+                    </div>
+                </div>
+
+                <div class="filter-bar glass">
+                    <input type="text" id="dict-search" placeholder="Search English word, definition, or collocation..." oninput="App.resetAndLoadDictionary()">
+                    <select id="dict-book" onchange="App.resetAndLoadDictionary()">
+                        <option value="0">All Books</option>
+                        <option value="personal">My Custom Vocabulary</option>
+                    </select>
+                    <select id="dict-status" onchange="App.resetAndLoadDictionary()">
+                        <option value="all">All Mastery Levels</option>
+                        <option value="due">⏰ Due Today</option>
+                        <option value="new">🆕 Unseen / New</option>
+                        <option value="learning">🌱 Learning (Boxes 1–3)</option>
+                        <option value="mastered">🏆 Mastered (Boxes 4–5)</option>
+                        <option value="bookmarked">⭐ Bookmarked</option>
+                        <option value="weak">⚠️ Trouble Words (Mistakes)</option>
+                    </select>
+                </div>
+
+                <div id="dict-list" class="words-grid"></div>
+                <div id="dict-load-more-wrap" class="hidden" style="text-align:center; margin-top:8px;">
+                    <button class="btn btn-glass" onclick="App.loadMoreDictionary()">Load More Words ↓</button>
+                </div>
+            </section>
+
+            <section id="view-settings" class="view-section hidden">
+                <div class="section-header">
+                    <div>
+                        <h2>⚙️ Settings</h2>
+                        <p>Choose a pronunciation voice, download voices, and set them up on your device.</p>
+                    </div>
+                </div>
+                <details class="panel glass pronunciation-settings" id="pronunciation-settings-panel" open>
+                    <summary>Pronunciation and voice downloads</summary>
+                    <div class="pronunciation-controls">
+                        <label for="speech-accent">Voice</label>
+                        <select id="speech-accent" onchange="App.changePronunciationVoice()">
+                            <optgroup label="Device voices">
+                                <option value="auto">Automatic English</option>
+                                <option value="en-GB">British English</option>
+                                <option value="en-US">American English</option>
+                                <option value="en-AU">Australian English</option>
+                                <option value="en-CA">Canadian English</option>
+                            </optgroup>
+                            <optgroup label="Downloadable voices for Firefox on Linux and Windows">
+                                <option value="en_GB-northern_english_male-medium">Northern English · 63.2 MB</option>
+                                <option value="en_US-lessac-medium">American English (Lessac) · 63.2 MB</option>
+                            </optgroup>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-primary" id="speech-download" onclick="App.downloadPronunciationVoice()" hidden>Download voice</button>
+                        <button type="button" class="btn btn-sm btn-glass" onclick="App.pronounceWord(event, 'The weather is better in the afternoon.')">Play sample</button>
+                        <button type="button" class="btn btn-sm btn-ghost" id="speech-remove" onclick="App.removePronunciationVoice()" hidden>Remove download</button>
+                    </div>
+                    <p id="speech-status" role="status"></p>
+                    <progress id="speech-progress" max="100" aria-label="Voice download progress" hidden></progress>
+                    <p>Downloaded voices are stored by this browser. First use also downloads about 30 MB for the shared speech engine. Voice downloads require HTTPS or localhost.</p>
+                    <div class="pronunciation-install">
+                        <div>
+                            <strong>Linux · Firefox</strong>
+                            <p>For system voices, use Speech Dispatcher. Pied can download more Piper voices. Reopen Firefox after installation.</p>
+                            <a href="https://pied.mikeasoft.com/" target="_blank" rel="noopener noreferrer">Download Pied / Piper voices</a>
+                        </div>
+                        <div>
+                            <strong>Windows · Firefox</strong>
+                            <p>For system voices, open Speech settings, then Manage voices → Add voices. Windows manages the downloads.</p>
+                            <a href="ms-settings:speech">Open Windows Speech settings</a>
+                            <a href="https://support.microsoft.com/en-us/accessibility/windows/narrator/appendix-a-supported-languages-and-voices" target="_blank" rel="noopener noreferrer">Windows voice installation guide</a>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <!-- 5. Official IELTS Exam Tips & Error Warnings -->
+            <section id="view-tips" class="view-section hidden">
+                <div class="section-header">
+                    <div>
+                        <h2>💡 Official IELTS Exam Tips & Error Warnings</h2>
+                        <p>Exam tips, vocabulary notes, and common mistake warnings from your imported books.</p>
+                    </div>
+                </div>
+
+                <div class="filter-bar glass">
+                    <input type="text" id="tips-search" placeholder="Search tips, writing strategies, common errors..." oninput="App.loadTips()">
+                    <select id="tips-book" onchange="App.loadTips()">
+                        <option value="all">All Books</option>
+                    </select>
+                    <select id="tips-category" onchange="App.loadTips()">
+                        <option value="all">All Categories</option>
+                        <option value="Exam Tip">🎯 Exam Tip</option>
+                        <option value="Error Warning">⚠️ Error Warning</option>
+                        <option value="Vocabulary Note">📘 Vocabulary Note</option>
+                    </select>
+                </div>
+
+                <div id="tips-list" class="words-grid"></div>
+            </section>
+
+            <!-- 6. Study History & Performance Log -->
+            <section id="view-history" class="view-section hidden">
+                <div class="section-header">
+                    <div>
+                        <h2>📜 Personal Study History</h2>
+                        <p>Every flashcard, quiz answer, spelling check, and scheduled review interval is stored in your account.</p>
+                    </div>
+                    <div class="header-actions">
+                        <button class="btn btn-sm btn-accent" onclick="App.startCustomSession('weak')">⚠️ Drill Trouble Words</button>
+                        <button class="btn btn-sm btn-glass" onclick="App.startCustomSession('bookmarked')">⭐ Review Bookmarked</button>
+                    </div>
+                </div>
+
+                <div class="panel glass">
+                    <div class="table-responsive">
+                        <table class="history-table">
+                            <thead>
+                                <tr>
+                                    <th>Vocabulary</th>
+                                    <th>Book & Unit</th>
+                                    <th>Practice Mode</th>
+                                    <th>Your Recall</th>
+                                    <th>Current Box</th>
+                                    <th>Next Review</th>
+                                    <th>Timestamp</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Mobile More Menu Sheet -->
+    <div id="mobile-more-backdrop" class="mobile-more-backdrop hidden" onclick="App.closeMobileMenu()"></div>
+    <div id="mobile-more-sheet" class="mobile-more-sheet glass hidden" role="menu" aria-label="More navigation options">
+        <div class="mms-handle"></div>
+        <div class="mms-grid">
+            <button type="button" class="mms-item" data-view="tips" onclick="App.navigate('tips')">
+                <span class="mms-icon">💡</span>
+                <span class="mms-label">Tips</span>
+            </button>
+            <button type="button" class="mms-item" data-view="history" onclick="App.navigate('history')">
+                <span class="mms-icon">📜</span>
+                <span class="mms-label">History</span>
+            </button>
+            <button type="button" class="mms-item" data-view="settings" onclick="App.navigate('settings')">
+                <span class="mms-icon">⚙️</span>
+                <span class="mms-label">Settings</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Floating Quick Add Button for Mobile -->
+    <button type="button" id="mobile-fab-add" class="mobile-fab hidden" onclick="App.openAddWordModal()" aria-label="Add Custom Word">＋</button>
+
+    <script src="assets/js/pronunciation.js?v=3.5"></script>
+    <script src="assets/js/app.js?v=3.7"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# Local private books (never publish copyrighted books)
+local_books/
+
+# Runtime SQLite databases and logs
+data/*.sqlite
+data/*.sqlite3
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.db
+data/*.log
+
+# Local backup/update bundles
+mobile-menu-update/
+*.zip
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
