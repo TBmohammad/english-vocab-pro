@@ -1,4 +1,4 @@
-# جلوگیری از دسترسی مستقیم مرورگر به فایل دیتابیس SQLite روی هاست
+# Prevent direct browser access to SQLite database and log files
 <FilesMatch "\.(sqlite|sqlite3|db|log)$">
     <IfModule mod_authz_core.c>
         Require all denied

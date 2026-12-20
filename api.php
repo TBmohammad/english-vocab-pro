@@ -1,7 +1,7 @@
 <?php
 /**
  * English Vocab Pro - Backend REST API
- * پشتیبانی از ثبت‌نام، ورود، الگوریتم مرور هوشمند (Spaced Repetition)، آزمون و تاریخچه کامل
+ * Supports authentication, adaptive spaced repetition (SM-2 + Leitner), quizzes, and full study history.
  */
 
 session_start();
@@ -268,7 +268,7 @@ function initSchemaAndSeed(PDO $pdo): void {
         } catch (Throwable $e) {}
     };
 
-    // همگام‌سازی خودکار کلمات از فایل seed_words.json بدون پاک شدن اطلاعات کاربران
+    // Sync initial seed data from seed_words.json without overwriting user data
     $seedFile = __DIR__ . '/data/seed_words.json';
     if (!file_exists($seedFile)) {
         $markSchemaReady();
@@ -431,10 +431,10 @@ function requireAuth(PDO $pdo): array {
 }
 
 /**
- * محاسبه زمان مرور بعدی بر اساس میزان یادگیری کاربر (الگوریتم هوشمند ترکیبی SM-2 و لایتنر)
- * - اگر کاربر یاد نگرفته باشد (again / hard): فردا (۱ روز بعد) دوباره پرسیده می‌شود.
- * - اگر یاد گرفته باشد (good): فردا پرسیده نمی‌شود و با فاصله هوشمند (۳ -> ۷ -> ۱۴ -> ۳۰ روز) مرور می‌شود.
- * - اگر کاملاً مسلط باشد (easy): جهش سریع‌تر به بازه‌های طولانی‌تر (۷ -> ۱۵ -> ۳۵ روز).
+ * Calculate next review interval based on recall rating (hybrid SM-2 + Leitner algorithm).
+ * - again / hard: ask again tomorrow (1-day interval).
+ * - good: skip tomorrow and graduate through long-term intervals (3 -> 7 -> 14 -> 30 days).
+ * - easy: fast-track to longer retention intervals (7 -> 16 -> 35+ days).
  */
 function calculateNextSchedule(array $current, string $rating, string $today): array {
     $box = (int)($current['box_level'] ?? 0);
@@ -448,7 +448,7 @@ function calculateNextSchedule(array $current, string $rating, string $today): a
     $xp = 5;
 
     switch ($rating) {
-        case 'again': // بلد نبودم -> پرسش مجدد فردا
+        case 'again': // Forgot -> review tomorrow
             $box = 1;
             $reps = 0;
             $interval = 1;
@@ -458,7 +458,7 @@ function calculateNextSchedule(array $current, string $rating, string $today): a
             $xp = 3;
             break;
 
-        case 'hard': // سخت بود -> برای تثبیت، فردا دوباره پرسیده شود
+        case 'hard': // Hard -> reinforce tomorrow
             $box = max(1, min(2, $box == 0 ? 1 : $box));
             $reps = max(1, $reps);
             $interval = 1;
@@ -467,11 +467,11 @@ function calculateNextSchedule(array $current, string $rating, string $today): a
             $xp = 7;
             break;
 
-        case 'good': // یاد گرفتم -> فردا نپرس! برو سراغ بازه‌های استاندارد حافظه بلندمدت
+        case 'good': // Good -> graduate to long-term intervals
             $reps++;
             $box = min(5, $box + 1);
             if ($box <= 1) {
-                $box = 2; // چون یاد گرفته مستقیم وارد جعبه ۲ (مرور ۳ روزه) می‌شود
+                $box = 2; // Move directly to Box 2 (3-day review)
             }
             if ($reps === 1) {
                 $interval = 3;
@@ -486,7 +486,7 @@ function calculateNextSchedule(array $current, string $rating, string $today): a
             $xp = 12;
             break;
 
-        case 'easy': // کاملاً مسلطم -> جهش بلندمدت
+        case 'easy': // Easy -> fast-track long-term interval
             $reps += 2;
             $box = min(5, max(3, $box + 2));
             $ease = min(3.0, $ease + 0.15);
@@ -1242,12 +1242,12 @@ switch ($action) {
         $totalAns = (int)($pStats['total_correct'] ?? 0) + (int)($pStats['total_wrong'] ?? 0);
         $accuracy = $totalAns > 0 ? round(((int)$pStats['total_correct'] / $totalAns) * 100) : 100;
 
-        // تعداد مطالعه امروز
+        // Studied today count
         $stmtToday = $pdo->prepare("SELECT COUNT(*) FROM study_history WHERE user_id = ? AND study_date = ?");
         $stmtToday->execute([$uid, $today]);
         $studiedToday = (int)$stmtToday->fetchColumn();
 
-        // تفکیک جعبه لایتنر ۱ تا ۵
+        // Leitner boxes 1-5 breakdown
         $boxes = [0 => $newCount, 1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0];
         $stmtBoxes = $pdo->prepare("SELECT box_level, COUNT(*) AS cnt FROM user_progress WHERE user_id = ? AND box_level > 0 GROUP BY box_level");
         $stmtBoxes->execute([$uid]);
@@ -1256,7 +1256,7 @@ switch ($action) {
             $boxes[$b] = (int)$row['cnt'];
         }
 
-        // نمودار فعالیت ۷ روز اخیر
+        // Last 7 days activity chart
         $chart = [];
         $stmtChart = $pdo->prepare("SELECT study_date, COUNT(*) AS cnt FROM study_history WHERE user_id = ? AND study_date >= ? AND study_date <= ? GROUP BY study_date");
         $start7 = date('Y-m-d', strtotime($today . ' -6 days'));
@@ -1274,7 +1274,7 @@ switch ($action) {
             ];
         }
 
-        // خلاصه وضعیت کتاب‌ها
+        // Books overview
         $stmtBooks = $pdo->prepare("
             SELECT 
                 b.*,
@@ -1289,7 +1289,7 @@ switch ($action) {
         $stmtBooks->execute([$uid, $uid, $uid, $uid, $uid, $uid]);
         $books = $stmtBooks->fetchAll();
 
-        // آخرین فعالیت‌ها
+        // Recent activity
         $stmtRecent = $pdo->prepare("
             SELECT sh.*, w.word, w.fa_meaning, b.title AS book_title, b.slug AS book_slug, up.box_level, up.next_review_date
             FROM study_history sh
@@ -1504,12 +1504,12 @@ switch ($action) {
             $stmt->execute([$uid, $uid, $uid]);
             $queue = $stmt->fetchAll();
         } else {
-            // حالت هوشمند مرور روزانه: ابتدا تمام کلماتی که موعد مرورشان امروز یا گذشته است
+            // Daily smart review: prioritize words due today or overdue
             $stmtDue = $pdo->prepare($baseSelect . " WHERE up.next_review_date IS NOT NULL AND up.next_review_date <= ? AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY up.next_review_date ASC, up.box_level ASC");
             $stmtDue->execute([$uid, $today, $uid, $uid]);
             $queue = $stmtDue->fetchAll();
 
-            // اگر کلمات موعد مرور کمتر از هدف روزانه بود و کاربر اجازه اضافه شدن کلمه جدید داده بود
+            // Fill remaining daily goal with unseen words if allowed
             if ($includeNew && count($queue) < (int)$user['daily_goal']) {
                 $needed = max(5, (int)$user['daily_goal'] - count($queue));
                 $stmtNew = $pdo->prepare($baseSelect . " WHERE (up.box_level IS NULL OR up.box_level = 0) AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY CASE WHEN b.slug = 'custom' AND w.owner_user_id = ? THEN 0 ELSE 1 END, w.id ASC LIMIT " . (int)$needed);
@@ -1616,7 +1616,7 @@ switch ($action) {
             ]);
         }
 
-        // ثبت در تاریخچه یادگیری کاربر
+        // Record entry in study history
         $stmtHist = $pdo->prepare("
             INSERT INTO study_history (user_id, word_id, study_mode, rating, is_correct, next_interval, xp_earned, study_date, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1633,7 +1633,7 @@ switch ($action) {
             $now
         ]);
 
-        // بروزرسانی امتیاز XP و زنجیره مطالعه روزانه (Streak)
+        // Update XP and daily study streak
         $streak = (int)$user['streak_days'];
         $lastDate = $user['last_study_date'];
         $yesterday = date('Y-m-d', strtotime($today . ' -1 day'));
