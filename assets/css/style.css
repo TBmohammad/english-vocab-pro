@@ -846,8 +846,20 @@ progress::-moz-progress-bar {
     line-height: 1.25;
 }
 
-.nav-add-btn {
+.nav-import-btn {
     margin-top: 8px;
+    color: var(--primary-bright);
+    border-color: rgba(99, 102, 241, 0.28);
+    background: var(--primary-soft);
+}
+
+.nav-import-btn:hover {
+    background: rgba(99, 102, 241, 0.22);
+    color: var(--primary-bright);
+}
+
+.nav-add-btn {
+    margin-top: 6px;
     color: var(--emerald-bright);
     border-color: var(--emerald-border);
     background: var(--emerald-bg);
@@ -2458,6 +2470,7 @@ progress::-moz-progress-bar {
     }
     .sidebar-brand,
     .sidebar-footer,
+    .nav-import-btn,
     .nav-add-btn,
     .nav-secondary-item {
         display: none !important;
@@ -2534,7 +2547,7 @@ progress::-moz-progress-bar {
     }
     .mms-grid {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(2, 1fr);
         gap: 10px;
     }
     .mms-item {
@@ -2641,6 +2654,7 @@ progress::-moz-progress-bar {
         justify-content: space-between;
         gap: 6px;
     }
+    .topbar-import-btn,
     .topbar-add-btn {
         display: none;
     }

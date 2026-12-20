@@ -45,6 +45,7 @@ const App = {
         const opts = {
             method,
             cache: 'no-store',
+            credentials: 'same-origin',
             headers: { 'Accept': 'application/json' }
         };
         if (body !== null) {
@@ -641,6 +642,7 @@ const App = {
             const response = await fetch('api.php?action=import_book', {
                 method: 'POST',
                 cache: 'no-store',
+                credentials: 'same-origin',
                 body: fd
             });
             res = await response.json();
@@ -654,10 +656,8 @@ const App = {
         if (res.ok) {
             this.toast(res.message || 'Book imported successfully!', 'success');
             this.closeImportBookModal();
-            const targetView = ['dashboard', 'books', 'dictionary', 'tips'].includes(this.state.currentView)
-                ? this.state.currentView
-                : 'books';
-            await this.navigate(targetView);
+            await this.navigate('books');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         } else {
             error.textContent = res.error || 'Could not import book file.';
         }

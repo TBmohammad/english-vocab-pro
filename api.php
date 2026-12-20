@@ -828,6 +828,9 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
             throw new InvalidArgumentException('No valid books to import.');
         }
 
+        $singleBookId = ($summary['books'] === 1) ? reset($bookMap) : null;
+        $singleBookSlug = ($summary['books'] === 1) ? $summary['book_slugs'][0] : '';
+
         $unitMap = [];
         $stmtFindUnit = $pdo->prepare("SELECT id FROM units WHERE book_id = ? AND unit_number = ?");
         $stmtInsUnit  = $pdo->prepare("INSERT INTO units (book_id, unit_number, title, title_fa, skill) VALUES (?, ?, ?, ?, ?)");
@@ -835,7 +838,7 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
         foreach ($units as $u) {
             if (!is_array($u)) continue;
             $rawSlug = trim((string)($u['book_slug'] ?? ''));
-            $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? null);
+            $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? $singleBookId);
             if (!$bId) continue;
             $uNum = max(1, (int)($u['unit_number'] ?? 1));
             $stmtFindUnit->execute([$bId, $uNum]);
@@ -864,7 +867,7 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
             if ($wordText === '') continue;
 
             $rawSlug = trim((string)($w['book_slug'] ?? ''));
-            $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? null);
+            $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? $singleBookId);
             if (!$bId) continue;
 
             $uNum = max(1, (int)($w['unit_number'] ?? 1));
@@ -914,9 +917,9 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
             foreach ($tips as $t) {
                 if (!is_array($t)) continue;
                 $rawSlug = trim((string)($t['book_slug'] ?? ''));
-                $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? null);
+                $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? $singleBookId);
                 if (!$bId) continue;
-                $slug = $rawSlug !== '' ? slugifyBookTitle($rawSlug) : '';
+                $slug = ($rawSlug !== '' && isset($bookMap[slugifyBookTitle($rawSlug)])) ? slugifyBookTitle($rawSlug) : $singleBookSlug;
                 if ($slug === '' || $slug === 'custom') continue;
 
                 $uNum = max(1, (int)($t['unit_number'] ?? 1));

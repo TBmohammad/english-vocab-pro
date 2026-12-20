@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <link rel="stylesheet" href="assets/css/style.css?v=4.0">
+    <link rel="stylesheet" href="assets/css/style.css?v=4.1">
 </head>
 <body>
     <!-- Ambient Glowing Orbs -->
@@ -278,9 +278,13 @@
                     <span class="nav-icon">📜</span>
                     <span>History</span>
                 </button>
+                <button type="button" class="nav-item nav-import-btn" onclick="App.openImportBookModal()">
+                    <span class="nav-icon">📥</span>
+                    <span>Import Book</span>
+                </button>
                 <button type="button" class="nav-item nav-add-btn" onclick="App.openAddWordModal()">
                     <span class="nav-icon">➕</span>
-                    <span>Add</span>
+                    <span>Add Word</span>
                 </button>
                 <button type="button" id="nav-more-btn" class="nav-item nav-more-btn" onclick="App.toggleMobileMenu(event)" aria-expanded="false" aria-controls="mobile-more-sheet">
                     <span class="nav-icon">☰</span>
@@ -316,6 +320,7 @@
                 </div>
 
                 <div class="topbar-stats">
+                    <button class="btn btn-sm btn-glass topbar-import-btn" onclick="App.openImportBookModal()" title="Import a Vocabulary Book (.json / .csv)">📥 Import Book</button>
                     <button class="btn btn-sm btn-primary topbar-add-btn" onclick="App.openAddWordModal()" title="Add a Custom Word">＋ Add Word</button>
                     <div class="pill-stat streak-pill" title="Consecutive study days">
                         <span>🔥</span>
@@ -630,6 +635,10 @@
                 <span class="mms-icon">📜</span>
                 <span class="mms-label">History</span>
             </button>
+            <button type="button" class="mms-item" onclick="App.openImportBookModal()">
+                <span class="mms-icon">📥</span>
+                <span class="mms-label">Import</span>
+            </button>
             <button type="button" class="mms-item" data-view="settings" onclick="App.navigate('settings')">
                 <span class="mms-icon">⚙️</span>
                 <span class="mms-label">Settings</span>
@@ -641,6 +650,6 @@
     <button type="button" id="mobile-fab-add" class="mobile-fab hidden" onclick="App.openAddWordModal()" aria-label="Add Custom Word">＋</button>
 
     <script src="assets/js/pronunciation.js?v=3.5"></script>
-    <script src="assets/js/app.js?v=3.7"></script>
+    <script src="assets/js/app.js?v=3.8"></script>
 </body>
 </html>
