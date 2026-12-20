@@ -14,12 +14,12 @@ class Pronunciation {
         this.workerVoice = null;
         this.audio = null;
 
-        const savedVoice = localStorage.getItem('ielts_speech_accent');
+        const savedVoice = localStorage.getItem('english_vocab_speech_accent');
         if (Array.from(this.select.options).some(option => option.value === savedVoice)) {
             this.select.value = savedVoice;
         }
         this.select.addEventListener('change', () => {
-            localStorage.setItem('ielts_speech_accent', this.select.value);
+            localStorage.setItem('english_vocab_speech_accent', this.select.value);
         });
         this.speech?.addEventListener('voiceschanged', () => {
             if (!this.models.has(this.select.value)) this.render();
@@ -29,7 +29,7 @@ class Pronunciation {
 
     async changeVoice() {
         const voice = this.select.value;
-        localStorage.setItem('ielts_speech_accent', voice);
+        localStorage.setItem('english_vocab_speech_accent', voice);
         if (this.worker && this.workerVoice !== voice) this.stopWorker();
         this.stopAudio();
         this.render();

@@ -1,6 +1,6 @@
 <?php
 /**
- * IELTS Vocab Pro - Backend REST API
+ * English Vocab Pro - Backend REST API
  * پشتیبانی از ثبت‌نام، ورود، الگوریتم مرور هوشمند (Spaced Repetition)، آزمون و تاریخچه کامل
  */
 
@@ -1005,7 +1005,7 @@ switch ($action) {
     }
 
     case 'demo_login': {
-        $username = 'ielts_demo';
+        $username = 'english_demo';
         $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ?");
         $stmt->execute([$username]);
         $user = $stmt->fetch();
@@ -1036,7 +1036,7 @@ switch ($action) {
             $stmtChk = $pdo->prepare("SELECT id, username FROM users WHERE id = ?");
             $stmtChk->execute([(int)$_SESSION['user_id']]);
             $u = $stmtChk->fetch();
-            if ($u && $u['username'] === 'ielts_demo') {
+            if ($u && $u['username'] === 'english_demo') {
                 $demoId = (int)$u['id'];
                 $pdo->prepare("DELETE FROM study_history WHERE user_id = ?")->execute([$demoId]);
                 $pdo->prepare("DELETE FROM user_progress WHERE user_id = ?")->execute([$demoId]);
@@ -1614,7 +1614,7 @@ switch ($action) {
                 $stmtBook->execute();
                 $customBookId = (int)$stmtBook->fetchColumn();
                 if (!$customBookId) {
-                    $pdo->prepare("INSERT INTO books (slug, title, author, level, total_units, color, description) VALUES ('custom', 'My Custom Vocabulary', 'Personal Deck', 'Custom Band 6.0 – 9.0', 1, '#10b981', 'Add your own IELTS words, idioms, and phrases from articles, essays, or mock tests. Automatically included in your Daily Smart Review.')")->execute();
+                    $pdo->prepare("INSERT INTO books (slug, title, author, level, total_units, color, description) VALUES ('custom', 'My Custom Vocabulary', 'Personal Deck', 'All Levels', 1, '#10b981', 'Add your own English words, idioms, and phrases from articles, essays, or study notes. Automatically included in your Daily Smart Review.')")->execute();
                     $customBookId = (int)$pdo->lastInsertId();
                 }
 

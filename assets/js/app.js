@@ -1,5 +1,5 @@
 /**
- * IELTS Vocab Pro - Frontend Application Engine (Vanilla JS)
+ * English Vocab Pro - Frontend Application Engine (Vanilla JS)
  * 100% English Immersion UI + Adaptive Spaced Repetition (SRS)
  */
 
@@ -32,7 +32,7 @@ const App = {
     },
 
     async init() {
-        const savedTheme = localStorage.getItem('ielts_theme') || 'dark';
+        const savedTheme = localStorage.getItem('english_vocab_theme') || 'dark';
         document.documentElement.setAttribute('data-theme', savedTheme);
         this.updateThemeIcon(savedTheme);
 
@@ -80,7 +80,7 @@ const App = {
         const cur = document.documentElement.getAttribute('data-theme') || 'dark';
         const next = cur === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
-        localStorage.setItem('ielts_theme', next);
+        localStorage.setItem('english_vocab_theme', next);
         this.updateThemeIcon(next);
     },
 
@@ -847,7 +847,7 @@ const App = {
 
                             ${examples.length ? `
                                 <div class="fc-detail-block">
-                                    <span class="fc-detail-label">IELTS CONTEXT EXAMPLES</span>
+                                    <span class="fc-detail-label">ENGLISH CONTEXT EXAMPLES</span>
                                     <ul class="fc-examples">
                                         ${examples.map(ex => `<li>${this.highlightWord(ex, item.word)}</li>`).join('')}
                                     </ul>
@@ -923,7 +923,7 @@ const App = {
 
                 <div class="quiz-prompt-box">
                     ${dir === 'def_to_word' ? `
-                        <span class="fc-detail-label">WHICH IELTS WORD MATCHES THIS DEFINITION? (${this.esc(item.part_of_speech).toUpperCase()})</span>
+                        <span class="fc-detail-label">WHICH ENGLISH WORD MATCHES THIS DEFINITION? (${this.esc(item.part_of_speech).toUpperCase()})</span>
                         <p dir="auto" style="font-size:1.12rem; font-weight:600; margin-top:6px;">${this.maskWord(item.en_definition || item.fa_meaning || item.fa_definition, item.word)}</p>
                     ` : `
                         <span class="fc-detail-label">CHOOSE THE ACCURATE DEFINITION FOR:</span>
@@ -997,7 +997,7 @@ const App = {
             <div class="quiz-card glass">
                 <div class="quiz-type-toggle">
                     <span class="fc-book-pill">${this.esc(item.book_title)} • Unit ${item.unit_number}</span>
-                    <span class="badge-subtle">IELTS Listening & Writing Spelling Check</span>
+                    <span class="badge-subtle">English Spelling Check</span>
                 </div>
 
                 <div class="quiz-prompt-box">
@@ -1253,7 +1253,7 @@ const App = {
 
         const lbl = document.getElementById('dict-count-label');
         if (lbl) {
-            lbl.textContent = `Showing ${this.state.dictItems.length} of ${this.state.dictTotal} matching IELTS words.`;
+            lbl.textContent = `Showing ${this.state.dictItems.length} of ${this.state.dictTotal} matching English words.`;
         }
 
         const wrap = document.getElementById('dict-list');

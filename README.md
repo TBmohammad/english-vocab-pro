@@ -1,4 +1,4 @@
-# IELTS Vocab Pro
+# English Vocab Pro
 
 A lightweight, self-hosted spaced repetition (SRS) vocabulary trainer built with **PHP**, **SQLite / MySQL**, and **Vanilla JavaScript**.
 
