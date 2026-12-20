@@ -50,6 +50,9 @@ function getDB(): PDO {
             ]);
             $pdo->exec('PRAGMA foreign_keys = ON;');
             $pdo->exec('PRAGMA journal_mode = WAL;');
+            $pdo->exec('PRAGMA busy_timeout = 5000;');
+            $pdo->exec('PRAGMA synchronous = NORMAL;');
+            $pdo->exec('PRAGMA temp_store = MEMORY;');
         }
     } catch (Throwable $e) {
         jsonResponse([
@@ -62,10 +65,43 @@ function getDB(): PDO {
     return $pdo;
 }
 
+function ensureIndex(PDO $pdo, string $name, string $table, string $columns, bool $isMysql): void {
+    try {
+        if ($isMysql) {
+            $pdo->exec("CREATE INDEX {$name} ON {$table} ({$columns})");
+        } else {
+            $pdo->exec("CREATE INDEX IF NOT EXISTS {$name} ON {$table} ({$columns})");
+        }
+    } catch (Throwable $e) {
+        // Ignore if index already exists
+    }
+}
+
 function initSchemaAndSeed(PDO $pdo): void {
+    $targetSchemaVersion = '4';
+
+    // Fast path: 1 primary-key lookup instead of running DDL + COUNT(*) scans on every request
+    try {
+        $stmtVer = $pdo->prepare("SELECT v FROM app_meta WHERE k = 'schema_version'");
+        $stmtVer->execute();
+        if ($stmtVer->fetchColumn() === $targetSchemaVersion) {
+            return;
+        }
+    } catch (Throwable $e) {
+        // app_meta does not exist yet; proceed with schema setup & migration
+    }
+
     $isMysql = (DB_DRIVER === 'mysql');
     $autoInc = $isMysql ? 'INT PRIMARY KEY AUTO_INCREMENT' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
     $textType = $isMysql ? 'VARCHAR(191)' : 'TEXT';
+    $metaKeyType = $isMysql ? 'VARCHAR(64)' : 'TEXT';
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS app_meta (
+            k {$metaKeyType} PRIMARY KEY,
+            v TEXT NOT NULL
+        );
+    ");
 
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS users (
@@ -202,33 +238,66 @@ function initSchemaAndSeed(PDO $pdo): void {
         } catch (Throwable $e2) {}
     }
 
+    // Normalize any legacy NULL owner_user_id values to 0 so index seeks work reliably
+    try { $pdo->exec("UPDATE books SET owner_user_id = 0 WHERE owner_user_id IS NULL"); } catch (Throwable $e) {}
+    try { $pdo->exec("UPDATE words SET owner_user_id = 0 WHERE owner_user_id IS NULL"); } catch (Throwable $e) {}
+    try { $pdo->exec("UPDATE study_tips SET owner_user_id = 0 WHERE owner_user_id IS NULL"); } catch (Throwable $e) {}
+
+    // Composite indexes for high-scale multi-user performance (O(log N) lookups)
+    ensureIndex($pdo, 'idx_books_owner', 'books', 'owner_user_id, id', $isMysql);
+    ensureIndex($pdo, 'idx_units_book', 'units', 'book_id, unit_number', $isMysql);
+    ensureIndex($pdo, 'idx_words_owner_id', 'words', 'owner_user_id, id', $isMysql);
+    ensureIndex($pdo, 'idx_words_book_owner', 'words', 'book_id, owner_user_id', $isMysql);
+    ensureIndex($pdo, 'idx_words_unit_owner', 'words', 'unit_id, owner_user_id', $isMysql);
+    ensureIndex($pdo, 'idx_up_user_review', 'user_progress', 'user_id, next_review_date', $isMysql);
+    ensureIndex($pdo, 'idx_up_user_box', 'user_progress', 'user_id, box_level', $isMysql);
+    ensureIndex($pdo, 'idx_up_word', 'user_progress', 'word_id', $isMysql);
+    ensureIndex($pdo, 'idx_sh_user_date', 'study_history', 'user_id, study_date', $isMysql);
+    ensureIndex($pdo, 'idx_sh_word', 'study_history', 'word_id', $isMysql);
+    ensureIndex($pdo, 'idx_tips_owner_book', 'study_tips', 'owner_user_id, book_slug, unit_number', $isMysql);
+
+    $markSchemaReady = function () use ($pdo, $targetSchemaVersion, $isMysql): void {
+        try {
+            if ($isMysql) {
+                $stmt = $pdo->prepare("INSERT INTO app_meta (k, v) VALUES ('schema_version', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)");
+                $stmt->execute([$targetSchemaVersion]);
+            } else {
+                $stmt = $pdo->prepare("INSERT OR REPLACE INTO app_meta (k, v) VALUES ('schema_version', ?)");
+                $stmt->execute([$targetSchemaVersion]);
+            }
+        } catch (Throwable $e) {}
+    };
+
     // همگام‌سازی خودکار کلمات از فایل seed_words.json بدون پاک شدن اطلاعات کاربران
     $seedFile = __DIR__ . '/data/seed_words.json';
     if (!file_exists($seedFile)) {
+        $markSchemaReady();
         return;
     }
 
     $seedData = json_decode(file_get_contents($seedFile), true);
     if (!$seedData || empty($seedData['books'])) {
+        $markSchemaReady();
         return;
     }
 
     $seedWordsCount = isset($seedData['words']) && is_array($seedData['words']) ? count($seedData['words']) : 0;
     $seedTipsCount = isset($seedData['tips']) && is_array($seedData['tips']) ? count($seedData['tips']) : 0;
     $seedUnitsCount = isset($seedData['units']) && is_array($seedData['units']) ? count($seedData['units']) : 0;
-    $currentGlobalWords = (int)$pdo->query("SELECT COUNT(*) FROM words WHERE COALESCE(owner_user_id, 0) = 0")->fetchColumn();
-    $missingFaCount = (int)$pdo->query("SELECT COUNT(*) FROM words WHERE COALESCE(owner_user_id, 0) = 0 AND (fa_meaning IS NULL OR fa_meaning = '' OR fa_definition IS NULL OR fa_definition = '')")->fetchColumn();
-    $currentBooksCount = (int)$pdo->query("SELECT COUNT(*) FROM books WHERE COALESCE(owner_user_id, 0) = 0")->fetchColumn();
-    $currentUnitsCount = (int)$pdo->query("SELECT COUNT(*) FROM units u JOIN books b ON b.id = u.book_id WHERE COALESCE(b.owner_user_id, 0) = 0")->fetchColumn();
-    $currentTipsCount = (int)$pdo->query("SELECT COUNT(*) FROM study_tips WHERE COALESCE(owner_user_id, 0) = 0")->fetchColumn();
+    $currentGlobalWords = (int)$pdo->query("SELECT COUNT(*) FROM words WHERE owner_user_id = 0")->fetchColumn();
+    $missingFaCount = (int)$pdo->query("SELECT COUNT(*) FROM words WHERE owner_user_id = 0 AND (fa_meaning IS NULL OR fa_meaning = '' OR fa_definition IS NULL OR fa_definition = '')")->fetchColumn();
+    $currentBooksCount = (int)$pdo->query("SELECT COUNT(*) FROM books WHERE owner_user_id = 0")->fetchColumn();
+    $currentUnitsCount = (int)$pdo->query("SELECT COUNT(*) FROM units u JOIN books b ON b.id = u.book_id WHERE b.owner_user_id = 0")->fetchColumn();
+    $currentTipsCount = (int)$pdo->query("SELECT COUNT(*) FROM study_tips WHERE owner_user_id = 0")->fetchColumn();
     if ($currentGlobalWords >= $seedWordsCount && $missingFaCount === 0 && $currentBooksCount >= count($seedData['books']) && $currentUnitsCount >= $seedUnitsCount && $currentTipsCount >= $seedTipsCount) {
+        $markSchemaReady();
         return;
     }
 
     $pdo->beginTransaction();
     try {
         $bookMap = [];
-        $stmtFindBook = $pdo->prepare("SELECT id FROM books WHERE slug = ? AND COALESCE(owner_user_id, 0) = 0");
+        $stmtFindBook = $pdo->prepare("SELECT id FROM books WHERE slug = ? AND owner_user_id = 0");
         $stmtInsBook = $pdo->prepare("INSERT INTO books (owner_user_id, slug, title, author, level, total_units, color, description) VALUES (0, ?, ?, ?, ?, ?, ?, ?)");
         $stmtUpdBook = $pdo->prepare("UPDATE books SET title = ?, author = ?, level = ?, total_units = ?, color = ?, description = ? WHERE id = ?");
 
@@ -282,7 +351,7 @@ function initSchemaAndSeed(PDO $pdo): void {
             $unitMap[$u['book_slug'] . '_' . (int)$u['unit_number']] = (int)$uId;
         }
 
-        $stmtFindWord = $pdo->prepare("SELECT id, fa_meaning, fa_definition FROM words WHERE unit_id = ? AND COALESCE(owner_user_id, 0) = 0 AND word = ?");
+        $stmtFindWord = $pdo->prepare("SELECT id, fa_meaning, fa_definition FROM words WHERE unit_id = ? AND owner_user_id = 0 AND word = ?");
         $stmtInsWord = $pdo->prepare("INSERT INTO words (book_id, unit_id, owner_user_id, word, part_of_speech, fa_meaning, en_definition, fa_definition, examples, collocations) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)");
         $stmtUpdFa = $pdo->prepare("UPDATE words SET fa_meaning = ?, fa_definition = ? WHERE id = ?");
 
@@ -314,7 +383,7 @@ function initSchemaAndSeed(PDO $pdo): void {
             }
         }
         if (!empty($seedData['tips']) && is_array($seedData['tips'])) {
-            $stmtFindTip = $pdo->prepare("SELECT id FROM study_tips WHERE COALESCE(owner_user_id, 0) = 0 AND book_slug = ? AND unit_number = ? AND title = ?");
+            $stmtFindTip = $pdo->prepare("SELECT id FROM study_tips WHERE owner_user_id = 0 AND book_slug = ? AND unit_number = ? AND title = ?");
             $stmtInsTip = $pdo->prepare("INSERT INTO study_tips (owner_user_id, book_slug, unit_number, category, title, content) VALUES (0, ?, ?, ?, ?, ?)");
             foreach ($seedData['tips'] as $t) {
                 $stmtFindTip->execute([$t['book_slug'], (int)$t['unit_number'], $t['title']]);
@@ -330,8 +399,11 @@ function initSchemaAndSeed(PDO $pdo): void {
             }
         }
         $pdo->commit();
+        $markSchemaReady();
     } catch (Throwable $e) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
     }
 }
 
@@ -735,10 +807,16 @@ function parseUploadedBookFile(string $rawContent, string $ext, array $meta): ar
 }
 
 function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
+    @set_time_limit(120);
+
     $books = $dataset['books'] ?? [];
     $units = $dataset['units'] ?? [];
     $words = $dataset['words'] ?? [];
     $tips  = $dataset['tips'] ?? [];
+
+    $toLower = function (string $s): string {
+        return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+    };
 
     $unitCountBySlug = [];
     foreach ($units as $u) {
@@ -771,28 +849,33 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
     $pdo->beginTransaction();
     try {
         $bookMap = [];
-        $stmtFindBook = $pdo->prepare("SELECT id FROM books WHERE slug = ? AND COALESCE(owner_user_id, 0) = ?");
+        $slugMap = [];
+        $isNewBook = [];
+        $stmtFindBook = $pdo->prepare("SELECT id FROM books WHERE slug = ? AND owner_user_id = ?");
         $stmtInsBook  = $pdo->prepare("INSERT INTO books (owner_user_id, slug, title, author, level, total_units, color, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmtUpdBook  = $pdo->prepare("UPDATE books SET title = ?, author = ?, level = ?, total_units = ?, color = ?, description = ? WHERE id = ? AND COALESCE(owner_user_id, 0) = ?");
+        $stmtUpdBook  = $pdo->prepare("UPDATE books SET title = ?, author = ?, level = ?, total_units = ?, color = ?, description = ? WHERE id = ? AND owner_user_id = ?");
 
         foreach ($books as $b) {
             if (!is_array($b)) continue;
             $rawSlug = trim((string)($b['slug'] ?? ''));
             $title = trim((string)($b['title'] ?? $rawSlug));
             if ($title === '') continue;
-            $slug = $rawSlug !== '' ? slugifyBookTitle($rawSlug) : slugifyBookTitle($title);
-            if ($slug === 'custom' || strtolower($rawSlug) === 'custom') continue;
+            $baseSlug = $rawSlug !== '' ? slugifyBookTitle($rawSlug) : slugifyBookTitle($title);
+            if ($baseSlug === 'custom' || strtolower($rawSlug) === 'custom') continue;
 
-            $computedUnits = isset($unitCountBySlug[$rawSlug]) ? count($unitCountBySlug[$rawSlug]) : (isset($unitCountBySlug[$slug]) ? count($unitCountBySlug[$slug]) : 1);
+            // Namespace slug per user so legacy UNIQUE(slug) and multi-user imports never collide
+            $storedSlug = "u{$ownerUserId}-" . substr($baseSlug, 0, 64);
+
+            $computedUnits = isset($unitCountBySlug[$rawSlug]) ? count($unitCountBySlug[$rawSlug]) : (isset($unitCountBySlug[$baseSlug]) ? count($unitCountBySlug[$baseSlug]) : 1);
             $totalUnits = max($computedUnits, (int)($b['total_units'] ?? 0));
             $color = preg_match('/^#[0-9a-fA-F]{6}$/', trim((string)($b['color'] ?? ''))) ? trim((string)$b['color']) : '#3b82f6';
 
-            $stmtFindBook->execute([$slug, $ownerUserId]);
+            $stmtFindBook->execute([$storedSlug, $ownerUserId]);
             $bId = $stmtFindBook->fetchColumn();
             if (!$bId) {
                 $stmtInsBook->execute([
                     $ownerUserId,
-                    $slug,
+                    $storedSlug,
                     $title,
                     trim((string)($b['author'] ?? '')),
                     trim((string)($b['level'] ?? '')),
@@ -800,8 +883,11 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
                     $color,
                     trim((string)($b['description'] ?? '')),
                 ]);
-                $bId = $pdo->lastInsertId();
+                $bId = (int)$pdo->lastInsertId();
+                $isNewBook[$bId] = true;
             } else {
+                $bId = (int)$bId;
+                $isNewBook[$bId] = false;
                 $stmtUpdBook->execute([
                     $title,
                     trim((string)($b['author'] ?? '')),
@@ -809,18 +895,22 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
                     $totalUnits,
                     $color,
                     trim((string)($b['description'] ?? '')),
-                    (int)$bId,
+                    $bId,
                     $ownerUserId,
                 ]);
             }
 
-            $bookMap[$slug] = (int)$bId;
+            $bookMap[$storedSlug] = $bId;
+            $bookMap[$baseSlug] = $bId;
+            $slugMap[$storedSlug] = $storedSlug;
+            $slugMap[$baseSlug] = $storedSlug;
             if ($rawSlug !== '') {
-                $bookMap[$rawSlug] = (int)$bId;
+                $bookMap[$rawSlug] = $bId;
+                $slugMap[$rawSlug] = $storedSlug;
             }
             $summary['books']++;
             $summary['book_titles'][] = $title;
-            $summary['book_slugs'][] = $slug;
+            $summary['book_slugs'][] = $storedSlug;
         }
 
         if (empty($bookMap)) {
@@ -831,19 +921,27 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
         $singleBookId = ($summary['books'] === 1) ? reset($bookMap) : null;
         $singleBookSlug = ($summary['books'] === 1) ? $summary['book_slugs'][0] : '';
 
+        // Load existing units per book in 1 query per existing book (0 queries for new books)
         $unitMap = [];
-        $stmtFindUnit = $pdo->prepare("SELECT id FROM units WHERE book_id = ? AND unit_number = ?");
-        $stmtInsUnit  = $pdo->prepare("INSERT INTO units (book_id, unit_number, title, title_fa, skill) VALUES (?, ?, ?, ?, ?)");
+        $stmtLoadUnits = $pdo->prepare("SELECT id, unit_number FROM units WHERE book_id = ?");
+        foreach (array_unique(array_values($bookMap)) as $bId) {
+            if (empty($isNewBook[$bId])) {
+                $stmtLoadUnits->execute([$bId]);
+                foreach ($stmtLoadUnits->fetchAll() as $row) {
+                    $unitMap[$bId . '_' . (int)$row['unit_number']] = (int)$row['id'];
+                }
+            }
+        }
 
+        $stmtInsUnit = $pdo->prepare("INSERT INTO units (book_id, unit_number, title, title_fa, skill) VALUES (?, ?, ?, ?, ?)");
         foreach ($units as $u) {
             if (!is_array($u)) continue;
             $rawSlug = trim((string)($u['book_slug'] ?? ''));
             $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? $singleBookId);
             if (!$bId) continue;
             $uNum = max(1, (int)($u['unit_number'] ?? 1));
-            $stmtFindUnit->execute([$bId, $uNum]);
-            $uId = $stmtFindUnit->fetchColumn();
-            if (!$uId) {
+            $uKey = $bId . '_' . $uNum;
+            if (!isset($unitMap[$uKey])) {
                 $stmtInsUnit->execute([
                     $bId,
                     $uNum,
@@ -851,15 +949,39 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
                     trim((string)($u['title_fa'] ?? '')),
                     trim((string)($u['skill'] ?? 'All Skills')),
                 ]);
-                $uId = $pdo->lastInsertId();
+                $unitMap[$uKey] = (int)$pdo->lastInsertId();
                 $summary['units']++;
             }
-            $unitMap[$bId . '_' . $uNum] = (int)$uId;
         }
 
-        $stmtFindWord = $pdo->prepare("SELECT id, part_of_speech, fa_meaning, en_definition, fa_definition, examples, collocations FROM words WHERE unit_id = ? AND COALESCE(owner_user_id, 0) = ? AND word = ?");
-        $stmtInsWord  = $pdo->prepare("INSERT INTO words (book_id, unit_id, owner_user_id, word, part_of_speech, fa_meaning, en_definition, fa_definition, examples, collocations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmtUpdWord  = $pdo->prepare("UPDATE words SET part_of_speech = ?, fa_meaning = ?, en_definition = ?, fa_definition = ?, examples = ?, collocations = ? WHERE id = ? AND COALESCE(owner_user_id, 0) = ?");
+        // Load existing words in 1 query per existing book (0 queries for new books)
+        $existingWords = [];
+        $stmtLoadWords = $pdo->prepare("SELECT id, unit_id, word, part_of_speech, fa_meaning, en_definition, fa_definition, examples, collocations FROM words WHERE book_id = ? AND owner_user_id = ?");
+        foreach (array_unique(array_values($bookMap)) as $bId) {
+            if (empty($isNewBook[$bId])) {
+                $stmtLoadWords->execute([$bId, $ownerUserId]);
+                foreach ($stmtLoadWords->fetchAll() as $row) {
+                    $existingWords[(int)$row['unit_id'] . "\0" . $toLower((string)$row['word'])] = $row;
+                }
+            }
+        }
+
+        $flushWordBatch = function (array &$batch) use ($pdo): void {
+            if (empty($batch)) return;
+            $placeholders = implode(', ', array_fill(0, count($batch), '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'));
+            $params = [];
+            foreach ($batch as $row) {
+                foreach ($row as $val) {
+                    $params[] = $val;
+                }
+            }
+            $pdo->prepare("INSERT INTO words (book_id, unit_id, owner_user_id, word, part_of_speech, fa_meaning, en_definition, fa_definition, examples, collocations) VALUES {$placeholders}")->execute($params);
+            $batch = [];
+        };
+
+        $stmtUpdWord = $pdo->prepare("UPDATE words SET part_of_speech = ?, fa_meaning = ?, en_definition = ?, fa_definition = ?, examples = ?, collocations = ? WHERE id = ? AND owner_user_id = ?");
+        $wordBatch = [];
+        $seenWordKeys = [];
 
         foreach ($words as $w) {
             if (!is_array($w)) continue;
@@ -873,16 +995,15 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
             $uNum = max(1, (int)($w['unit_number'] ?? 1));
             $uKey = $bId . '_' . $uNum;
             if (!isset($unitMap[$uKey])) {
-                $stmtFindUnit->execute([$bId, $uNum]);
-                $uId = $stmtFindUnit->fetchColumn();
-                if (!$uId) {
-                    $stmtInsUnit->execute([$bId, $uNum, "Unit {$uNum}", '', 'All Skills']);
-                    $uId = $pdo->lastInsertId();
-                    $summary['units']++;
-                }
-                $unitMap[$uKey] = (int)$uId;
+                $stmtInsUnit->execute([$bId, $uNum, "Unit {$uNum}", '', 'All Skills']);
+                $unitMap[$uKey] = (int)$pdo->lastInsertId();
+                $summary['units']++;
             }
             $uId = $unitMap[$uKey];
+
+            $wKey = $uId . "\0" . $toLower($wordText);
+            if (isset($seenWordKeys[$wKey])) continue;
+            $seenWordKeys[$wKey] = true;
 
             $pos       = trim((string)($w['part_of_speech'] ?? ''));
             $faMeaning = trim((string)($w['fa_meaning'] ?? ''));
@@ -891,55 +1012,85 @@ function importBookDataset(PDO $pdo, array $dataset, int $ownerUserId): array {
             $examples  = trim((string)($w['examples'] ?? ''));
             $collocs   = trim((string)($w['collocations'] ?? ''));
 
-            $stmtFindWord->execute([$uId, $ownerUserId, $wordText]);
-            $existing = $stmtFindWord->fetch();
-            if (!$existing) {
-                $stmtInsWord->execute([$bId, $uId, $ownerUserId, $wordText, $pos, $faMeaning, $enDef, $faDef, $examples, $collocs]);
+            if (!isset($existingWords[$wKey])) {
+                $wordBatch[] = [$bId, $uId, $ownerUserId, $wordText, $pos, $faMeaning, $enDef, $faDef, $examples, $collocs];
                 $summary['words_imported']++;
+                if (count($wordBatch) >= 50) {
+                    $flushWordBatch($wordBatch);
+                }
             } else {
-                $newPos = $existing['part_of_speech'] !== '' ? $existing['part_of_speech'] : $pos;
-                $newFa  = $existing['fa_meaning'] !== '' ? $existing['fa_meaning'] : $faMeaning;
-                $newEn  = $existing['en_definition'] !== '' ? $existing['en_definition'] : $enDef;
+                $existing = $existingWords[$wKey];
+                $newPos = ($existing['part_of_speech'] ?? '') !== '' ? $existing['part_of_speech'] : $pos;
+                $newFa  = ($existing['fa_meaning'] ?? '') !== '' ? $existing['fa_meaning'] : $faMeaning;
+                $newEn  = ($existing['en_definition'] ?? '') !== '' ? $existing['en_definition'] : $enDef;
                 $newFaD = ($existing['fa_definition'] ?? '') !== '' ? $existing['fa_definition'] : $faDef;
                 $newEx  = ($existing['examples'] ?? '') !== '' ? $existing['examples'] : $examples;
                 $newCol = ($existing['collocations'] ?? '') !== '' ? $existing['collocations'] : $collocs;
 
-                if ($newPos !== $existing['part_of_speech'] || $newFa !== $existing['fa_meaning'] || $newEn !== $existing['en_definition'] || $newFaD !== ($existing['fa_definition'] ?? '') || $newEx !== ($existing['examples'] ?? '') || $newCol !== ($existing['collocations'] ?? '')) {
+                if ($newPos !== ($existing['part_of_speech'] ?? '') || $newFa !== ($existing['fa_meaning'] ?? '') || $newEn !== ($existing['en_definition'] ?? '') || $newFaD !== ($existing['fa_definition'] ?? '') || $newEx !== ($existing['examples'] ?? '') || $newCol !== ($existing['collocations'] ?? '')) {
                     $stmtUpdWord->execute([$newPos, $newFa, $newEn, $newFaD, $newEx, $newCol, (int)$existing['id'], $ownerUserId]);
                     $summary['words_updated']++;
                 }
             }
         }
+        $flushWordBatch($wordBatch);
 
         if (!empty($tips) && is_array($tips)) {
-            $stmtFindTip = $pdo->prepare("SELECT id FROM study_tips WHERE COALESCE(owner_user_id, 0) = ? AND book_slug = ? AND unit_number = ? AND title = ?");
-            $stmtInsTip  = $pdo->prepare("INSERT INTO study_tips (owner_user_id, book_slug, unit_number, category, title, content) VALUES (?, ?, ?, ?, ?, ?)");
+            $existingTips = [];
+            $stmtLoadTips = $pdo->prepare("SELECT unit_number, title FROM study_tips WHERE owner_user_id = ? AND book_slug = ?");
+            foreach (array_unique($summary['book_slugs']) as $sSlug) {
+                $bId = $bookMap[$sSlug] ?? null;
+                if ($bId && empty($isNewBook[$bId])) {
+                    $stmtLoadTips->execute([$ownerUserId, $sSlug]);
+                    foreach ($stmtLoadTips->fetchAll() as $row) {
+                        $existingTips[$sSlug . "\0" . (int)$row['unit_number'] . "\0" . $row['title']] = true;
+                    }
+                }
+            }
+
+            $flushTipBatch = function (array &$batch) use ($pdo): void {
+                if (empty($batch)) return;
+                $placeholders = implode(', ', array_fill(0, count($batch), '(?, ?, ?, ?, ?, ?)'));
+                $params = [];
+                foreach ($batch as $row) {
+                    foreach ($row as $val) {
+                        $params[] = $val;
+                    }
+                }
+                $pdo->prepare("INSERT INTO study_tips (owner_user_id, book_slug, unit_number, category, title, content) VALUES {$placeholders}")->execute($params);
+                $batch = [];
+            };
+
+            $tipBatch = [];
             foreach ($tips as $t) {
                 if (!is_array($t)) continue;
                 $rawSlug = trim((string)($t['book_slug'] ?? ''));
-                $bId = $bookMap[$rawSlug] ?? ($bookMap[slugifyBookTitle($rawSlug)] ?? $singleBookId);
-                if (!$bId) continue;
-                $slug = ($rawSlug !== '' && isset($bookMap[slugifyBookTitle($rawSlug)])) ? slugifyBookTitle($rawSlug) : $singleBookSlug;
-                if ($slug === '' || $slug === 'custom') continue;
+                $storedSlug = $slugMap[$rawSlug] ?? ($slugMap[slugifyBookTitle($rawSlug)] ?? $singleBookSlug);
+                if ($storedSlug === '') continue;
 
                 $uNum = max(1, (int)($t['unit_number'] ?? 1));
                 $title = trim((string)($t['title'] ?? ''));
                 $content = trim((string)($t['content'] ?? ''));
                 if ($title === '' || $content === '') continue;
 
-                $stmtFindTip->execute([$ownerUserId, $slug, $uNum, $title]);
-                if (!$stmtFindTip->fetchColumn()) {
-                    $stmtInsTip->execute([
-                        $ownerUserId,
-                        $slug,
-                        $uNum,
-                        trim((string)($t['category'] ?? 'Exam Tip')),
-                        $title,
-                        $content,
-                    ]);
-                    $summary['tips']++;
+                $tKey = $storedSlug . "\0" . $uNum . "\0" . $title;
+                if (isset($existingTips[$tKey])) continue;
+                $existingTips[$tKey] = true;
+
+                $tipBatch[] = [
+                    $ownerUserId,
+                    $storedSlug,
+                    $uNum,
+                    trim((string)($t['category'] ?? 'Exam Tip')),
+                    $title,
+                    $content,
+                ];
+                $summary['tips']++;
+                if (count($tipBatch) >= 50) {
+                    $flushTipBatch($tipBatch);
                 }
             }
+            $flushTipBatch($tipBatch);
         }
 
         $pdo->commit();
@@ -1060,7 +1211,7 @@ switch ($action) {
         $today = getTodayDate();
         $dayOffset = isset($_SESSION['day_offset']) ? (int)$_SESSION['day_offset'] : 0;
 
-        $stmtTotal = $pdo->prepare("SELECT COUNT(*) FROM words WHERE (owner_user_id IS NULL OR owner_user_id IN (0, ?))");
+        $stmtTotal = $pdo->prepare("SELECT COUNT(*) FROM words WHERE owner_user_id IN (0, ?)");
         $stmtTotal->execute([$uid]);
         $totalWords = (int)$stmtTotal->fetchColumn();
 
@@ -1127,12 +1278,12 @@ switch ($action) {
         $stmtBooks = $pdo->prepare("
             SELECT 
                 b.*,
-                (SELECT COUNT(*) FROM words w WHERE w.book_id = b.id AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?))) AS word_count,
+                (SELECT COUNT(*) FROM words w WHERE w.book_id = b.id AND w.owner_user_id IN (0, ?)) AS word_count,
                 (SELECT COUNT(*) FROM units u WHERE u.book_id = b.id) AS loaded_units,
-                (SELECT COUNT(*) FROM user_progress up JOIN words w2 ON w2.id = up.word_id WHERE up.user_id = ? AND w2.book_id = b.id AND (w2.owner_user_id IS NULL OR w2.owner_user_id IN (0, ?)) AND up.box_level >= 1) AS started_words,
-                (SELECT COUNT(*) FROM user_progress up JOIN words w3 ON w3.id = up.word_id WHERE up.user_id = ? AND w3.book_id = b.id AND (w3.owner_user_id IS NULL OR w3.owner_user_id IN (0, ?)) AND up.box_level >= 4) AS mastered_words
+                (SELECT COUNT(*) FROM user_progress up JOIN words w2 ON w2.id = up.word_id WHERE up.user_id = ? AND w2.book_id = b.id AND w2.owner_user_id IN (0, ?) AND up.box_level >= 1) AS started_words,
+                (SELECT COUNT(*) FROM user_progress up JOIN words w3 ON w3.id = up.word_id WHERE up.user_id = ? AND w3.book_id = b.id AND w3.owner_user_id IN (0, ?) AND up.box_level >= 4) AS mastered_words
             FROM books b
-            WHERE COALESCE(b.owner_user_id, 0) IN (0, ?)
+            WHERE b.owner_user_id IN (0, ?)
             ORDER BY b.id ASC
         ");
         $stmtBooks->execute([$uid, $uid, $uid, $uid, $uid, $uid]);
@@ -1180,16 +1331,16 @@ switch ($action) {
         $uid = (int)$user['id'];
         $today = getTodayDate();
 
-        $stmtBooksList = $pdo->prepare("SELECT * FROM books WHERE COALESCE(owner_user_id, 0) IN (0, ?) ORDER BY id ASC");
+        $stmtBooksList = $pdo->prepare("SELECT * FROM books WHERE owner_user_id IN (0, ?) ORDER BY id ASC");
         $stmtBooksList->execute([$uid]);
         $books = $stmtBooksList->fetchAll();
         $stmtUnits = $pdo->prepare("
             SELECT 
                 u.*,
-                (SELECT COUNT(*) FROM words w WHERE w.unit_id = u.id AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?))) AS word_count,
-                (SELECT COUNT(*) FROM user_progress up JOIN words w2 ON w2.id = up.word_id WHERE up.user_id = ? AND w2.unit_id = u.id AND (w2.owner_user_id IS NULL OR w2.owner_user_id IN (0, ?)) AND up.box_level >= 1) AS seen_count,
-                (SELECT COUNT(*) FROM user_progress up JOIN words w3 ON w3.id = up.word_id WHERE up.user_id = ? AND w3.unit_id = u.id AND (w3.owner_user_id IS NULL OR w3.owner_user_id IN (0, ?)) AND up.box_level >= 4) AS mastered_count,
-                (SELECT COUNT(*) FROM user_progress up JOIN words w4 ON w4.id = up.word_id WHERE up.user_id = ? AND w4.unit_id = u.id AND (w4.owner_user_id IS NULL OR w4.owner_user_id IN (0, ?)) AND up.next_review_date <= ?) AS due_count
+                (SELECT COUNT(*) FROM words w WHERE w.unit_id = u.id AND w.owner_user_id IN (0, ?)) AS word_count,
+                (SELECT COUNT(*) FROM user_progress up JOIN words w2 ON w2.id = up.word_id WHERE up.user_id = ? AND w2.unit_id = u.id AND w2.owner_user_id IN (0, ?) AND up.box_level >= 1) AS seen_count,
+                (SELECT COUNT(*) FROM user_progress up JOIN words w3 ON w3.id = up.word_id WHERE up.user_id = ? AND w3.unit_id = u.id AND w3.owner_user_id IN (0, ?) AND up.box_level >= 4) AS mastered_count,
+                (SELECT COUNT(*) FROM user_progress up JOIN words w4 ON w4.id = up.word_id WHERE up.user_id = ? AND w4.unit_id = u.id AND w4.owner_user_id IN (0, ?) AND up.next_review_date <= ?) AS due_count
             FROM units u
             WHERE u.book_id = ?
             ORDER BY u.unit_number ASC
@@ -1235,8 +1386,8 @@ switch ($action) {
             JOIN books b ON b.id = w.book_id
             JOIN units u ON u.id = w.unit_id
             LEFT JOIN user_progress up ON up.word_id = w.id AND up.user_id = :uid
-            WHERE (w.owner_user_id IS NULL OR w.owner_user_id IN (0, :uid_owner))
-              AND COALESCE(b.owner_user_id, 0) IN (0, :uid_book_owner)
+            WHERE w.owner_user_id IN (0, :uid_owner)
+              AND b.owner_user_id IN (0, :uid_book_owner)
         ";
         $params = [':uid' => $uid, ':uid_owner' => $uid, ':uid_book_owner' => $uid];
 
@@ -1277,7 +1428,7 @@ switch ($action) {
         $offset = isset($_GET['offset']) ? max(0, (int)$_GET['offset']) : 0;
 
         // Get total matching count
-        $countSql = "SELECT COUNT(*) FROM words w JOIN books b ON b.id = w.book_id JOIN units u ON u.id = w.unit_id LEFT JOIN user_progress up ON up.word_id = w.id AND up.user_id = :uid WHERE (w.owner_user_id IS NULL OR w.owner_user_id IN (0, :uid_owner)) AND COALESCE(b.owner_user_id, 0) IN (0, :uid_book_owner)";
+        $countSql = "SELECT COUNT(*) FROM words w JOIN books b ON b.id = w.book_id JOIN units u ON u.id = w.unit_id LEFT JOIN user_progress up ON up.word_id = w.id AND up.user_id = :uid WHERE w.owner_user_id IN (0, :uid_owner) AND b.owner_user_id IN (0, :uid_book_owner)";
         if ($personalOnly) $countSql .= " AND b.slug = 'custom' AND w.owner_user_id = :uid_personal";
         if ($bookId > 0) $countSql .= " AND w.book_id = :book_id";
         if ($unitId > 0) $countSql .= " AND w.unit_id = :unit_id";
@@ -1337,38 +1488,38 @@ switch ($action) {
         $queue = [];
 
         if ($source === 'unit' && $unitId > 0) {
-            $stmt = $pdo->prepare($baseSelect . " WHERE w.unit_id = ? AND COALESCE(b.owner_user_id, 0) IN (0, ?) AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?)) ORDER BY COALESCE(up.box_level, 0) ASC, w.id ASC");
+            $stmt = $pdo->prepare($baseSelect . " WHERE w.unit_id = ? AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY COALESCE(up.box_level, 0) ASC, w.id ASC");
             $stmt->execute([$uid, $unitId, $uid, $uid]);
             $queue = $stmt->fetchAll();
         } elseif ($source === 'book' && $bookId > 0) {
-            $stmt = $pdo->prepare($baseSelect . " WHERE w.book_id = ? AND COALESCE(b.owner_user_id, 0) IN (0, ?) AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?)) ORDER BY COALESCE(up.box_level, 0) ASC, w.id ASC LIMIT 25");
+            $stmt = $pdo->prepare($baseSelect . " WHERE w.book_id = ? AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY COALESCE(up.box_level, 0) ASC, w.id ASC LIMIT 25");
             $stmt->execute([$uid, $bookId, $uid, $uid]);
             $queue = $stmt->fetchAll();
         } elseif ($source === 'weak') {
-            $stmt = $pdo->prepare($baseSelect . " WHERE up.wrong_count > 0 AND COALESCE(b.owner_user_id, 0) IN (0, ?) AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?)) ORDER BY up.wrong_count DESC, up.box_level ASC LIMIT 25");
+            $stmt = $pdo->prepare($baseSelect . " WHERE up.wrong_count > 0 AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY up.wrong_count DESC, up.box_level ASC LIMIT 25");
             $stmt->execute([$uid, $uid, $uid]);
             $queue = $stmt->fetchAll();
         } elseif ($source === 'bookmarked') {
-            $stmt = $pdo->prepare($baseSelect . " WHERE up.is_bookmarked = 1 AND COALESCE(b.owner_user_id, 0) IN (0, ?) AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?)) ORDER BY up.box_level ASC");
+            $stmt = $pdo->prepare($baseSelect . " WHERE up.is_bookmarked = 1 AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY up.box_level ASC");
             $stmt->execute([$uid, $uid, $uid]);
             $queue = $stmt->fetchAll();
         } else {
             // حالت هوشمند مرور روزانه: ابتدا تمام کلماتی که موعد مرورشان امروز یا گذشته است
-            $stmtDue = $pdo->prepare($baseSelect . " WHERE up.next_review_date IS NOT NULL AND up.next_review_date <= ? AND COALESCE(b.owner_user_id, 0) IN (0, ?) AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?)) ORDER BY up.next_review_date ASC, up.box_level ASC");
+            $stmtDue = $pdo->prepare($baseSelect . " WHERE up.next_review_date IS NOT NULL AND up.next_review_date <= ? AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY up.next_review_date ASC, up.box_level ASC");
             $stmtDue->execute([$uid, $today, $uid, $uid]);
             $queue = $stmtDue->fetchAll();
 
             // اگر کلمات موعد مرور کمتر از هدف روزانه بود و کاربر اجازه اضافه شدن کلمه جدید داده بود
             if ($includeNew && count($queue) < (int)$user['daily_goal']) {
                 $needed = max(5, (int)$user['daily_goal'] - count($queue));
-                $stmtNew = $pdo->prepare($baseSelect . " WHERE (up.box_level IS NULL OR up.box_level = 0) AND COALESCE(b.owner_user_id, 0) IN (0, ?) AND (w.owner_user_id IS NULL OR w.owner_user_id IN (0, ?)) ORDER BY CASE WHEN b.slug = 'custom' AND w.owner_user_id = ? THEN 0 ELSE 1 END, w.id ASC LIMIT " . (int)$needed);
+                $stmtNew = $pdo->prepare($baseSelect . " WHERE (up.box_level IS NULL OR up.box_level = 0) AND b.owner_user_id IN (0, ?) AND w.owner_user_id IN (0, ?) ORDER BY CASE WHEN b.slug = 'custom' AND w.owner_user_id = ? THEN 0 ELSE 1 END, w.id ASC LIMIT " . (int)$needed);
                 $stmtNew->execute([$uid, $uid, $uid, $uid]);
                 $newWords = $stmtNew->fetchAll();
                 $queue = array_merge($queue, $newWords);
             }
         }
 
-        $stmtPool = $pdo->prepare("SELECT id, word, en_definition, fa_meaning, fa_definition FROM words WHERE (owner_user_id IS NULL OR owner_user_id IN (0, ?)) ORDER BY id ASC LIMIT 400");
+        $stmtPool = $pdo->prepare("SELECT id, word, en_definition, fa_meaning, fa_definition FROM words WHERE owner_user_id IN (0, ?) ORDER BY id ASC LIMIT 400");
         $stmtPool->execute([$uid]);
         $allPool = $stmtPool->fetchAll();
 
@@ -1744,7 +1895,16 @@ switch ($action) {
             jsonResponse(['ok' => false, 'error' => $e->getMessage()], 400);
         } catch (Throwable $e) {
             error_log($e->getMessage());
-            jsonResponse(['ok' => false, 'error' => 'Failed to import book into database.'], 500);
+            $msg = $e->getMessage();
+            $lower = strtolower($msg);
+            if (strpos($lower, 'readonly') !== false || strpos($lower, 'read-only') !== false) {
+                $friendly = 'Database is not writable. Please grant write permissions to the data/ folder.';
+            } elseif (strpos($lower, 'locked') !== false || strpos($lower, 'busy') !== false) {
+                $friendly = 'Database is temporarily busy. Please try again in a moment.';
+            } else {
+                $friendly = 'Failed to import book into database (' . $e->getCode() . '): ' . substr($msg, 0, 140);
+            }
+            jsonResponse(['ok' => false, 'error' => $friendly], 500);
         }
     }
 
@@ -1757,7 +1917,7 @@ switch ($action) {
             jsonResponse(['ok' => false, 'error' => 'Invalid book ID.'], 400);
         }
 
-        $stmt = $pdo->prepare("SELECT id, slug, title FROM books WHERE id = ? AND COALESCE(owner_user_id, 0) = ?");
+        $stmt = $pdo->prepare("SELECT id, slug, title FROM books WHERE id = ? AND owner_user_id = ?");
         $stmt->execute([$bookId, $uid]);
         $book = $stmt->fetch();
         if (!$book) {
@@ -1773,8 +1933,8 @@ switch ($action) {
             $pdo->prepare("DELETE FROM user_progress WHERE word_id IN (SELECT id FROM words WHERE book_id = ?)")->execute([$bookId]);
             $pdo->prepare("DELETE FROM words WHERE book_id = ?")->execute([$bookId]);
             $pdo->prepare("DELETE FROM units WHERE book_id = ?")->execute([$bookId]);
-            $pdo->prepare("DELETE FROM study_tips WHERE book_slug = ? AND COALESCE(owner_user_id, 0) = ?")->execute([$book['slug'], $uid]);
-            $pdo->prepare("DELETE FROM books WHERE id = ? AND COALESCE(owner_user_id, 0) = ?")->execute([$bookId, $uid]);
+            $pdo->prepare("DELETE FROM study_tips WHERE book_slug = ? AND owner_user_id = ?")->execute([$book['slug'], $uid]);
+            $pdo->prepare("DELETE FROM books WHERE id = ? AND owner_user_id = ?")->execute([$bookId, $uid]);
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
@@ -1792,7 +1952,7 @@ switch ($action) {
         $category = trim($_GET['category'] ?? '');
         $search = trim($_GET['search'] ?? '');
 
-        $sql = "SELECT st.*, COALESCE(b.title, st.book_slug) AS book_title FROM study_tips st LEFT JOIN books b ON b.slug = st.book_slug AND COALESCE(b.owner_user_id, 0) IN (0, ?) WHERE COALESCE(st.owner_user_id, 0) IN (0, ?)";
+        $sql = "SELECT st.*, COALESCE(b.title, st.book_slug) AS book_title FROM study_tips st LEFT JOIN books b ON b.slug = st.book_slug AND b.owner_user_id IN (0, ?) WHERE st.owner_user_id IN (0, ?)";
         $params = [$uid, $uid];
         if ($bookSlug !== '' && $bookSlug !== 'all') {
             $sql .= " AND st.book_slug = ?";
